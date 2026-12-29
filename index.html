@@ -6,6 +6,7 @@
 body{margin:0;background:#14213d;color:#eef2ff;font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 14px 90px}
 main{max-width:560px;margin:auto}h1,h2{font-family:"Avenir Next Condensed","Roboto Condensed",sans-serif}
 details,.box{background:#1d2d50;border-radius:10px;padding:12px;margin:10px 0;border-left:5px solid #5ad1c8}
+#tabs{position:sticky;top:env(safe-area-inset-top,0px);background:#14213d;display:flex;gap:6px;overflow-x:auto;padding:8px 0}#tabs button{flex:none}#tabs .on{background:#ffb000;color:#14213d;font-weight:700}#tabs .now{border-color:#ffb000}
 details.run{border-color:#ffb000}summary{cursor:pointer}.done summary{opacity:.55}
 input,select,textarea,button{font:inherit;color:inherit;background:#0f1a33;border:1px solid #46598a;border-radius:8px;padding:8px;margin:3px 0}
 input{width:5.5em}input[type=date]{width:auto}input[type=checkbox]{width:auto}textarea{width:100%;height:220px;font-size:13px}
@@ -22,57 +23,47 @@ const monday=s=>add(s,-((new Date(s+'T12:00').getDay()+6)%7));
 const nice=s=>new Date(s+'T12:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'});
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pace=k=>{const s=Math.round(3600/k);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'/km'};
-const LIFTS={'Pull A':[['Pull-up or pulldown',6,10],['Chest-supported row',8,12],['Rear delt fly',12,15],['EZ bar curl',8,12]],
-'Push A':[['Flat bench',6,10],['Incline DB press',8,12],['Seated DB shoulder press',8,12],['Lateral raise machine',12,15],['KB halos',10,15]],
-'Pull B':[['Pull-up or pulldown',6,10],['Single-arm row',8,12],['Rear delt fly',12,15],['Incline DB curl',10,12]],
-'Push B':[['Flat bench',6,10],['Incline DB press',8,12],['Seated DB shoulder press',8,12],['Lateral raise machine',12,15],['KB halos',10,15]]};
 const FUEL={
 z2:['Easy run. Eat normally; a banana beforehand if you are flat.','Protein in your next meal (30 g or so). No special shake required.'],
 tempo:['40 to 60 g of carbs 1 to 2 hours before: toast and honey, or oats. Do not run intervals on fumes.','Protein plus carbs within a couple of hours: chicken and rice, or yoghurt, fruit and cereal.'],
 long:['Carbs at dinner the night before, then 40 to 60 g an hour or so before. Drink water.','Your biggest recovery meal of the week: carbs, 30 to 40 g protein, fluids and some salt. Sleep.'],
-test:['Familiar carbs 2 hours before. No experiments. Keep yesterday easy.','Eat properly, then admire the number.'],
-lift:['Protein and some carbs 1 to 3 hours before. If you ran this morning, refill first.','Hit 120 to 140 g protein across the day. Sleep does more than any supplement.']};
-let S,tab='week',off=0;
+test:['Familiar carbs 2 hours before. No experiments. Keep yesterday easy.','Eat properly, then admire the number.']};
+let S,tab='week',sel=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const DEF={weeks:8,days:[0,2,5],long:5,dist:5,now:'34:29',target:'28:00',longest:35,z2:8.3,tempo:9.8,surface:'Treadmill',careful:true};
+const mins=t=>{const[m,s]=String(t).split(':');return +m+(+s||0)/60};
 function build(o){
- const start=monday(o.start),ses=[],order=Object.keys(LIFTS);
+ const start=monday(o.start),ses=[],ramp=o.careful?2:3;
+ const gap=d=>Math.min((d-o.long+7)%7,(o.long-d+7)%7),others=o.days.filter(d=>d!=o.long),hard=[...others].sort((a,b)=>gap(b)-gap(a))[0];
+ const speed=v=>o.surface=='Treadmill'?'at '+v+' km/h ('+pace(v)+')':'at '+v+' km/h ('+pace(v)+') outdoors';
  for(let w=1;w<=o.weeks;w++){
-  const de=w%4==0&&w<o.weeks,last=w==o.weeks,b=add(start,(w-1)*7),cut=de?.7:1;
-  const run=(day,type,name,plan)=>ses.push({id:w+'-'+day+'-'+type,w,date:add(b,day),type,name,plan});
-  const z=m=>Math.round(m*cut)+' min at '+o.z2+' km/h ('+pace(o.z2)+')';
-  run(0,'z2','Zone 2',z(Math.min(30+w*2,45)));
-  run(2,'tempo','Tempo','10 min easy, '+(de?3:Math.min(3+Math.floor(w/2),6))+' x 3 min at '+o.tempo+' km/h ('+pace(o.tempo)+') with 2 min easy, 5 min cool down');
-  if(w>2)run(3,'z2','Easy Zone 2',z(30));
-  if(last)run(5,'test','5K time trial','Warm up 10 min, then 5 km honestly');else run(5,'long','Long run',z(Math.min(35+w*3,60)));
-  [0,1,3,4].forEach((day,i)=>ses.push({id:w+'-'+day+'-l',w,date:add(b,day),type:'lift',name:order[i],plan:de?'Deload: 1 set at about 60%':'2 working sets, last to failure'}));
+  const de=w%4==0&&w<o.weeks,last=w==o.weeks,b=add(start,(w-1)*7);
+  const z=m=>Math.round(m*(de?.7:1))+' min '+speed(o.z2);
+  o.days.forEach(day=>{
+   let type='z2',name='Zone 2',plan=z(Math.min(Math.max(20,o.longest-10)+(w-1)*ramp,50));
+   if(day==o.long){type=last?'test':'long';name=last?o.dist+'K time trial':'Long run';plan=last?'Warm up 10 min, then '+o.dist+' km honestly':z(Math.min(o.longest+(w-1)*ramp,o.dist==10?90:65))}
+   else if(day==hard){type='tempo';name='Tempo';plan='10 min easy, '+(de?3:Math.min(3+Math.floor(w/2),6))+' x 3 min at '+o.tempo+' km/h ('+pace(o.tempo)+') with 2 min easy, 5 min cool down'}
+   ses.push({id:w+'-'+day+'-'+type,w,date:add(b,day),type,name,plan});
+  });
  }
- return {plan:{...o,start},ses,old:[]};
+ return {plan:{...o,start,goal:o.dist+'K under '+o.target},ses,old:[]};
 }
-if(!S||!S.ses)S=build({start:today(),weeks:8,z2:8.3,tempo:9.8,goal:'Sub-28 5K'});
+function clean(d){const lift=d.ses.filter(s=>s.type=='lift'&&s.done);if(lift.length)d.old.push({ses:lift});d.ses=d.ses.filter(s=>s.type!='lift');return d}
+S=S&&S.ses?clean(S):build({...DEF,start:today()});
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Save failed. Export a backup now.')}}
 const find=id=>S.ses.find(s=>s.id==id),isRun=s=>s.type!='lift';
 const logs=()=>[...S.old.flatMap(b=>b.ses),...S.ses].filter(s=>s.done).sort((a,b)=>a.date.localeCompare(b.date));
-function lastLift(name,before){return logs().reverse().find(s=>s.name==name&&s.date<before&&s.log)}
-function target(s,i,ex){
- const p=lastLift(s.name,s.date),sets=p?.log.sets?.[i];
- if(!sets||!sets[1])return 'Aim for '+ex[1]+' to '+ex[2]+' reps';
- const [a,b]=sets;
- if(+a.r>=ex[2]&&+b.r>=ex[2])return 'Go up: '+(+a.kg+2.5)+' kg (or the next step) for '+ex[1]+'+';
- return 'Last '+a.kg+'x'+a.r+', '+b.kg+'x'+b.r+'. Beat it by one rep';
-}
 function card(s){
- const l=s.log||{},f=FUEL[s.type=='lift'?'lift':s.type];
+ const l=s.log||{},f=FUEL[s.type];
  let body='<p>'+esc(s.plan)+'</p><p class="tip">Before: '+f[0]+'<br>After: '+f[1]+'</p>';
- if(isRun(s))body+=['min Minutes','km Km','speed km/h','rpe Effort/10'].map(x=>{const[k,n]=x.split(' ');return '<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(l[k])+'"></label> '}).join('')+'<br><label><input type="checkbox" data-k="sore" '+(l.sore?'checked':'')+'> Knee warmth or ankle pain</label>';
- else body+=(LIFTS[s.name]||[]).map((ex,i)=>'<p><b>'+esc(ex[0])+'</b><br><span class="tip">'+target(s,i,ex)+'</span><br>'+[0,1].map(j=>'<input inputmode="decimal" placeholder="kg" data-s="'+i+','+j+',kg" value="'+esc(l.sets?.[i]?.[j]?.kg)+'"> x <input inputmode="numeric" placeholder="reps" data-s="'+i+','+j+',r" value="'+esc(l.sets?.[i]?.[j]?.r)+'">').join('<br>')+'</p>').join('');
+ body+=['min Minutes','km Km','speed km/h','rpe Effort/10'].map(x=>{const[k,n]=x.split(' ');return '<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(l[k])+'"></label> '}).join('')+'<br><label><input type="checkbox" data-k="sore" '+(l.sore?'checked':'')+'> Knee warmth or ankle pain</label>';
  const state=s.done?'Done':s.skip?'Skipped':s.date<today()?'Overdue':'';
- return '<details class="'+(isRun(s)?'run':'')+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'</summary>'+body+
+ return '<details class="run'+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'</summary>'+body+
  '<div><button onclick="finish(\''+s.id+'\')">Save as done</button> <label>Move to <input type="date" value="'+s.date+'" onchange="move(\''+s.id+'\',this.value)"></label><br><select onchange="missed(\''+s.id+'\',this.value)"><option value="">Missed it?</option><option value="busy">Busy</option><option value="sick">Sick</option><option value="hurt">Injured</option></select></div></details>';
 }
 document.addEventListener('input',e=>{
  const c=e.target.closest('[data-id]');if(!c)return;const s=find(c.dataset.id),d=e.target.dataset;
- if(d.k){(s.log??={})[d.k]=e.target.type=='checkbox'?e.target.checked:e.target.value}
- else if(d.s){const[i,j,k]=d.s.split(',');((((s.log??={}).sets??=[])[i]??=[])[j]??={})[k]=e.target.value}else return;
+ if(!d.k)return;(s.log??={})[d.k]=e.target.type=='checkbox'?e.target.checked:e.target.value;
  save();
 });
 function finish(id){const s=find(id);if(!s.log)return alert('Log something first. "Trust me" is not data.');s.done=true;s.skip=false;save();render()}
@@ -89,15 +80,18 @@ function missed(id,why){
   const n=parseInt(prompt('Push all unfinished sessions back how many days? 7 keeps your weekdays.','7'));
   if(n>0){const from=s.date;S.ses.forEach(x=>{if(!x.done&&x.date>=from)x.date=add(x.date,n)})}
  }else if(why=='hurt'){
-  if(confirm('Skip all '+(isRun(s)?'runs':'lifts')+' for the next 7 days? If pain persists or worsens, see a physio.'))
+  if(confirm('Skip all runs for the next 7 days? If pain persists or worsens, see a physio.'))
    S.ses.forEach(x=>{if(!x.done&&isRun(x)==isRun(s)&&x.date>=s.date&&x.date<add(s.date,7))x.skip=true});
  }
  save();render();
 }
 function week(){
- const m=add(monday(today()),off*7),list=S.ses.filter(s=>s.date>=m&&s.date<add(m,7)).sort((a,b)=>a.date.localeCompare(b.date));
- const n=list.filter(s=>s.done).length;
- return '<h1>Week of '+nice(m)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done.</p><progress value="'+n+'" max="'+(list.length||1)+'"></progress><button onclick="off--;render()">Previous</button> <button onclick="off++;render()">Next</button>'+(list.map(card).join('')||'<p>Nothing scheduled. Move on, or build a new block in Plan.</p>');
+ const first=monday(S.plan.start),end=S.ses.reduce((a,s)=>s.date>a?s.date:a,first),ws=[];
+ for(let m=first;m<=end;m=add(m,7))ws.push(m);
+ const now=monday(today());
+ if(!ws.includes(sel))sel=ws.includes(now)?now:now<first?first:ws.at(-1);
+ const list=S.ses.filter(s=>s.date>=sel&&s.date<add(sel,7)).sort((a,b)=>a.date.localeCompare(b.date)),n=list.filter(s=>s.done).length;
+ return '<div id="tabs">'+ws.map((m,i)=>'<button class="'+(m==sel?'on':m==now?'now':'')+'" onclick="sel=\''+m+'\';render()">Week '+(i+1)+'</button>').join('')+'</div><h1>Week of '+nice(sel)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done.</p><progress value="'+n+'" max="'+(list.length||1)+'"></progress>'+(list.map(card).join('')||'<p>Nothing scheduled this week.</p>');
 }
 function progress(){
  const t=today(),due=S.ses.filter(s=>s.date>=add(t,-14)&&s.date<t),did=due.filter(s=>s.done).length;
@@ -114,18 +108,37 @@ function progress(){
 }
 function retune(v){S.ses.forEach(s=>{if(!s.done&&['z2','long'].includes(s.type))s.plan=s.plan.replace(/at [\d.]+ km\/h \([^)]*\)/,'at '+v+' km/h ('+pace(v)+')')});S.plan.z2=v;save();render()}
 function planView(){
- const p=S.plan,f=(id,l,v,t)=>'<p><label>'+l+' <input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'"></label></p>';
- return '<h1>New block</h1>'+f('start','Start week',today(),'date')+f('weeks','Weeks',p.weeks)+f('z2','Zone 2 km/h',p.z2)+f('tempo','Tempo km/h',p.tempo)+f('goal','Goal',p.goal)+'<button onclick="fresh()">Start new block</button><p class="tip">Your old logs are kept and still set lifting targets.</p><h2>Backup</h2><button onclick="backup()">Download backup</button> <label>Restore <input type="file" accept=".json" onchange="restore(this.files[0])" style="width:100%"></label>';
+ const p={...DEF,...S.plan},f=(id,l,v,t)=>'<p><label>'+l+'<br><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'" style="width:11em"></label></p>';
+ const pick=(id,l,opts,v)=>'<p><label>'+l+'<br><select id="'+id+'">'+opts.map(([k,n])=>'<option value="'+k+'"'+(k==v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></p>';
+ const D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+ return '<h1>Current block</h1>'+f('shift','Start date',p.start,'date')+'<label><input type="checkbox" id="past1"> Mark earlier sessions as done</label><br><button onclick="shift()">Change start date</button><h1>New block</h1>'+
+ f('start','Start date (can be in the past)',today(),'date')+'<label><input type="checkbox" id="past2"> Mark earlier sessions as done</label>'+f('weeks','Length in weeks',p.weeks)+
+ '<p>Run days (2 to 5)<br>'+D.map((d,i)=>'<label><input type="checkbox" class="day" value="'+i+'"'+(p.days.includes(i)?' checked':'')+'>'+d+'</label> ').join('')+'</p>'+
+ pick('long','Long run day',D.map((d,i)=>[i,d]),p.long)+pick('dist','Goal distance',[[3,'3K'],[5,'5K'],[10,'10K']],p.dist)+
+ f('now','Current time for that distance (mm:ss)',p.now)+f('target','Target time (mm:ss)',p.target)+f('longest','Longest recent run without stopping (min)',p.longest)+
+ f('z2','Comfortable easy speed (km/h)',p.z2)+f('tempo','Tempo speed (km/h, blank to estimate)',p.tempo)+
+ pick('surface','Where you run',[['Treadmill','Treadmill'],['Outdoor','Outdoor']],p.surface)+pick('careful','Recent injury, niggles or time off?',[[1,'Yes, build gently'],[0,'No, build normally']],p.careful?1:0)+
+ '<button onclick="fresh()">Start new block</button><h2>Backup</h2><button onclick="backup()">Download backup</button> <label>Restore <input type="file" accept=".json" onchange="restore(this.files[0])" style="width:100%"></label>';
+}
+const markPast=()=>S.ses.forEach(s=>{if(s.date<today()&&!s.skip)s.done=true});
+function shift(){
+ const v=$('#shift').value;if(!v)return;
+ const n=Math.round((new Date(monday(v)+'T12:00')-new Date(monday(S.plan.start)+'T12:00'))/864e5);
+ S.ses.forEach(s=>s.date=add(s.date,n));S.plan.start=monday(v);
+ if($('#past1').checked)markPast();
+ sel=null;save();go('week');
 }
 function fresh(){
- const v=id=>$('#'+id).value,o={start:v('start'),weeks:+v('weeks'),z2:+v('z2'),tempo:+v('tempo'),goal:v('goal')};
- if(!o.start||!(o.weeks>0&&o.weeks<=24&&o.z2>0&&o.tempo>0))return alert('Check the numbers: 1 to 24 weeks, speeds above zero.');
+ const v=id=>$('#'+id).value,o={start:v('start'),weeks:+v('weeks'),days:[...document.querySelectorAll('.day:checked')].map(x=>+x.value),long:+v('long'),dist:+v('dist'),now:v('now'),target:v('target'),longest:+v('longest'),z2:+v('z2'),tempo:+v('tempo'),surface:v('surface'),careful:v('careful')=='1'};
+ if(!o.tempo)o.tempo=+(o.dist/mins(o.now)*60*1.05).toFixed(1);
+ if(!o.start||!(o.weeks>0&&o.weeks<=24&&o.z2>0&&o.tempo>0&&o.longest>0&&mins(o.target)>0))return alert('Check the dates, times and numbers.');
+ if(o.days.length<2||o.days.length>5||!o.days.includes(o.long))return alert('Pick 2 to 5 run days, including your long run day.');
  if(!confirm('Archive this block and start a new one?'))return;
- const old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done)}];S=build(o);S.old=old;off=0;save();go('week');
+ const old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done)}],past=$('#past2').checked;S=build(o);S.old=old;if(past)markPast();sel=null;save();go('week');
 }
 function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='training-'+today()+'.json';a.click()}
-async function restore(file){try{const d=JSON.parse(await file.text());if(!d.plan||!Array.isArray(d.ses)||!Array.isArray(d.old))throw 0;S=d;save();go('week')}catch(e){alert('That is not a backup from this app.')}}
-function render(){const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.id);$('#app').innerHTML={week,progress,plan:planView}[tab]();open.forEach(id=>{const d=$('[data-id="'+id+'"]');if(d)d.open=true})}
+async function restore(file){try{const d=JSON.parse(await file.text());if(!d.plan||!Array.isArray(d.ses)||!Array.isArray(d.old))throw 0;S=clean(d);sel=null;save();go('week')}catch(e){alert('That is not a backup from this app.')}}
+function render(){const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.id);$('#app').innerHTML={week,progress,plan:planView}[tab]();const t=$('#tabs'),b=$('#tabs .on');if(b)t.scrollLeft=b.offsetLeft-t.clientWidth/2;open.forEach(id=>{const d=$('[data-id="'+id+'"]');if(d)d.open=true})}
 function go(t){tab=t;render();scrollTo(0,0)}
 save();render();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
