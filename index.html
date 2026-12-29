@@ -7,6 +7,7 @@ body{margin:0;background:#14213d;color:#eef2ff;font:16px/1.45 system-ui,sans-ser
 main{max-width:560px;margin:auto}h1,h2{font-family:"Avenir Next Condensed","Roboto Condensed",sans-serif}
 details,.box{background:#1d2d50;border-radius:10px;padding:12px;margin:10px 0;border-left:5px solid #5ad1c8}
 #tabs{position:sticky;top:env(safe-area-inset-top,0px);background:#14213d;display:flex;gap:6px;overflow-x:auto;padding:8px 0}#tabs button{flex:none}#tabs .on{background:#ffb000;color:#14213d;font-weight:700}#tabs .now{border-color:#ffb000}
+summary .main{display:block;margin-top:4px;font-size:15px}.row{border-top:1px solid #34467a;padding:5px 0;font-size:14px}
 details.run{border-color:#ffb000}summary{cursor:pointer}.done summary{opacity:.55}
 input,select,textarea,button{font:inherit;color:inherit;background:#0f1a33;border:1px solid #46598a;border-radius:8px;padding:8px;margin:3px 0}
 input{width:5.5em}input[type=date]{width:auto}input[type=checkbox]{width:auto}textarea{width:100%;height:220px;font-size:13px}
@@ -30,35 +31,115 @@ long:['Carbs at dinner the night before, then 40 to 60 g an hour or so before. D
 test:['Familiar carbs 2 hours before. No experiments. Keep yesterday easy.','Eat properly, then admire the number.']};
 let S,tab='week',sel=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-const DEF={weeks:8,days:[0,2,5],long:5,dist:5,now:'34:29',target:'28:00',longest:35,z2:8.3,tempo:9.8,surface:'Treadmill',careful:true};
-const mins=t=>{const[m,s]=String(t).split(':');return +m+(+s||0)/60};
+const R=(()=>{
+const mm=x=>{const t=Math.round(x*60);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+const P=s=>`${s.toFixed(1)} km/h (${mm(60/s)}/km)`;
+const rs=r=>r%1?`${r*60} s`:`${r} min`;
+const Z=(m,s=8.3)=>({l:'Zone 2',x:`${m} min at ${P(s)}`,g:[[s,m]]});
+const ST=n=>({l:'Strides',x:`${n} × (20 s at ${P(10.5)}, then 90 s walk at ${P(5.5)})`,g:Array.from({length:n},()=>[[10.5,1/3],[5.5,1.5]]).flat()});
+const FK=(n,s)=>({l:'Fartlek',x:`${n} × (1 min at ${P(s)}, then 90 s at ${P(8.3)})`,g:Array.from({length:n},()=>[[s,1],[8.3,1.5]]).flat()});
+const TP=(n,m,s,r)=>({l:'Tempo',x:`${n} × ${m} min at ${P(s)}, with ${rs(r)} at ${P(8.3)} between`,g:Array.from({length:n},(_,i)=>i<n-1?[[s,m],[8.3,r]]:[[s,m]]).flat()});
+const KM=(l,km,s)=>({l,x:`${km} km at ${P(s)}`,g:[[s,null,km]]});
+const WU={l:'Warm-up',x:`5 min walk at ${P(4.5)}`,g:[[4.5,5]]};
+const CD={l:'Cool-down',x:`5 min walk at ${P(4.5)}`,g:[[4.5,5]]};
+const S=(d,n,parts,k)=>({d,n,parts,k});
+const weeks=[
+{t:'Return',n:'Diagnostic week. Everything is conversational and nothing is timed.',s:[
+S('Mon','Zone 2 steady',[Z(25)],'Check the knee and ankles. Hold 8.3 km/h exactly.'),
+S('Wed','Zone 2 steady',[Z(25)]),
+S('Sat','Zone 2 long run',[Z(30)])]},
+{t:'Rebuild',n:'Same pace, a little more time. Only the duration grows.',s:[
+S('Mon','Zone 2 steady',[Z(28)]),
+S('Wed','Zone 2 steady',[Z(28)]),
+S('Sat','Zone 2 long run',[Z(35)])]},
+{t:'Strides back',n:'Strides return, Wednesday is the first fartlek, and a short Thursday recovery run joins the week.',s:[
+S('Mon','Zone 2 and strides',[Z(30),ST(4)]),
+S('Wed','Fartlek',[Z(5),FK(6,10)],'Fast efforts are controlled, not sprints.'),
+S('Thu','Easy recovery run',[Z(20)],'Short and easy. This is the added aerobic volume, so do not push it.'),
+S('Sat','Zone 2 long run',[Z(38)])]},
+{t:'Fartlek',n:'Longer fartlek at the same easy pace. Nothing here should feel like a race.',s:[
+S('Mon','Zone 2 and strides',[Z(30),ST(5)]),
+S('Wed','Fartlek',[Z(5),FK(8,10.3)]),
+S('Thu','Easy recovery run',[Z(22)]),
+S('Sat','Zone 2 long run',[Z(40)])]},
+{t:'Tempo',n:'First tempo since the layoff, at 10.0 km/h, below the 10.7 you reached before.',s:[
+S('Mon','Zone 2 steady',[Z(32)]),
+S('Wed','Tempo intervals',[Z(5),TP(3,5,10,2)],'The recovery between reps is Zone 2, not a walk, unless you need it.'),
+S('Thu','Easy recovery run',[Z(25)]),
+S('Sat','Zone 2 long run',[Z(40)])]},
+{t:'Build',n:'Biggest week. Tempo at 10.3 km/h with shorter recoveries.',s:[
+S('Mon','Zone 2 and strides',[Z(30),ST(5)]),
+S('Wed','Tempo intervals',[Z(5),TP(4,5,10.3,1.5)]),
+S('Thu','Easy recovery run',[Z(25)]),
+S('Sat','Zone 2 long run',[Z(45)])]},
+{t:'Test',n:'Saturday’s 3K sets the 5K plan: 17:30 or faster means sub-30 is on.',s:[
+S('Mon','Zone 2 steady',[Z(30)]),
+S('Wed','Tempo intervals',[Z(5),TP(3,5,10.3,2)]),
+S('Thu','Easy recovery run',[Z(20)],'Keep it easy. Saturday is the time trial.'),
+S('Sat','3K time trial',[Z(10),KM('3K effort',3,10.5)],'Start at 10.5 km/h and adjust. Fastest you can hold for the full 3 km.')]},
+{t:'Race week',n:'Taper. Short and sharp, then the 5K on Saturday.',s:[
+S('Mon','Zone 2 steady',[Z(25)]),
+S('Wed','Shakeout and strides',[Z(20),ST(4)]),
+S('Sat','5K effort',[Z(10),KM('5K effort',5,10)],'Start at 10.0 km/h and hold. If you feel strong at 3 km, move to 10.3 to 10.5.')]}
+];
+const calc=parts=>{let m=0,d=0;for(const p of [WU,...parts,CD])for(const [s,t,k] of p.g){const mi=t??k/s*60;m+=mi;d+=k??s*t/60}return{m,d}};
+const fm=m=>m<60?`${Math.round(m)} min`:`${Math.floor(m/60)} h ${String(Math.round(m%60)).padStart(2,'0')} min`;
+return {weeks,calc,fm,mm,P,Z,WU,CD};})();
+const RSTART='2026-11-23',DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DEF={weeks:10,days:[0,2,3,5],long:5,dist:10,aim:'pb',now:'',target:'',longest:40,maxlong:90,maxrun:50,z2:8.3,surface:'Treadmill',careful:true};
+const kind=n=>/long/i.test(n)?'long':/fartlek|tempo|interval|steady blocks/i.test(n)?'tempo':/trial|effort|race/i.test(n)?'test':'z2';
+function rebuild(start){
+ const ses=[];R.weeks.forEach((w,i)=>w.s.forEach(x=>{const d=DAYS.indexOf(x.d);ses.push({id:'r'+i+'-'+d,date:add(start,i*7+d),type:kind(x.n),name:x.n,parts:structuredClone(x.parts),note:x.k,wt:w.t,wn:w.n})}));
+ return {v:2,plan:{start,weeks:8,z2:8.3,goal:'Sub-30:00 5K',rebuild:true},ses,old:[]};
+}
+const mins=t=>{const p=String(t).split(':').map(Number);return p.length==3?p[0]*60+p[1]+p[2]/60:p[0]+(p[1]||0)/60};
 function build(o){
- const start=monday(o.start),ses=[],ramp=o.careful?2:3;
- const gap=d=>Math.min((d-o.long+7)%7,(o.long-d+7)%7),others=o.days.filter(d=>d!=o.long),hard=[...others].sort((a,b)=>gap(b)-gap(a))[0];
- const speed=v=>o.surface=='Treadmill'?'at '+v+' km/h ('+pace(v)+')':'at '+v+' km/h ('+pace(v)+') outdoors';
+ const start=monday(o.start),ses=[];
+ const cfg={5:{peak:65,easy:45,title:'Intervals'},10:{peak:85,easy:55,title:'Tempo intervals'},21.1:{peak:125,easy:60,title:'Steady blocks'}}[o.dist];
+ const peak=Math.max(o.longest,Math.min(cfg.peak,o.maxlong)),top=Math.min(cfg.easy,o.maxrun);
+ const cur=o.dist/mins(o.now)*60,tgt=o.aim=='finish'?cur:o.dist/mins(o.target)*60;
+ const gap=d=>Math.min((d-o.long+7)%7,(o.long-d+7)%7),hard=o.days.filter(d=>d!=o.long).sort((a,b)=>gap(b)-gap(a))[0];
+ const part=(l,n,m,v,r)=>({l,x:n+' × '+m+' min at '+R.P(v)+', '+r+' min easy between',g:Array.from({length:n},()=>[[v,m],[o.z2,r]]).flat()});
+ let long=o.longest;
  for(let w=1;w<=o.weeks;w++){
-  const de=w%4==0&&w<o.weeks,last=w==o.weeks,b=add(start,(w-1)*7);
-  const z=m=>Math.round(m*(de?.7:1))+' min '+speed(o.z2);
+  const last=w==o.weeks,de=w%(o.careful?3:4)==0&&!last,f=Math.min(1,(w-1)/Math.max(1,o.weeks-3));
+  if(!de&&!last&&w>1)long=Math.min(peak,long+Math.min(o.careful?5:8,Math.ceil((peak-o.longest)/Math.max(1,o.weeks*.6))));
+  const cut=de?.75:last?.6:1,v=+(cur+(tgt-cur)*f).toFixed(1),eb=Math.max(20,Math.min(top,Math.round(o.longest*.7+(top-o.longest*.7)*f)));
+  const wt=last?'Race week':de?'Deload':f<.4?'Base':f<.9?'Build':'Peak';
+  const wn=last?'Short and sharp, then the goal run.':de?'Less volume so the training sinks in.':'Easy runs stay easy. The hard day moves toward goal pace.';
   o.days.forEach(day=>{
-   let type='z2',name='Zone 2',plan=z(Math.min(Math.max(20,o.longest-10)+(w-1)*ramp,50));
-   if(day==o.long){type=last?'test':'long';name=last?o.dist+'K time trial':'Long run';plan=last?'Warm up 10 min, then '+o.dist+' km honestly':z(Math.min(o.longest+(w-1)*ramp,o.dist==10?90:65))}
-   else if(day==hard){type='tempo';name='Tempo';plan='10 min easy, '+(de?3:Math.min(3+Math.floor(w/2),6))+' x 3 min at '+o.tempo+' km/h ('+pace(o.tempo)+') with 2 min easy, 5 min cool down'}
-   ses.push({id:w+'-'+day+'-'+type,w,date:add(b,day),type,name,plan});
+   let name='Zone 2 steady',parts=[R.Z(Math.round(eb*cut),o.z2)];
+   if(day==o.long){
+    if(last){name=o.dist+'K race effort';parts=[{l:'Race',x:o.dist+' km, start at '+R.P(+cur.toFixed(1))+' and build toward '+R.P(+tgt.toFixed(1)),g:[[tgt,null,o.dist]]}]}
+    else{name='Zone 2 long run';parts=[R.Z(Math.round(long*cut),o.z2)]}
+   }else if(day==hard){
+    const cutn=n=>Math.max(2,Math.round(n*cut));
+    name=cfg.title;parts=[R.Z(5,o.z2),o.dist==5?part('Intervals',cutn(3+Math.round(f*3)),3,v,2):o.dist==10?part('Tempo',cutn(3),Math.round(6+f*6),v,2):part('Steady',cutn(2),Math.round(12+f*10),v,3)];
+   }
+   ses.push({id:w+'-'+day,date:add(start,(w-1)*7+day),type:kind(name),name,parts,wt,wn});
   });
  }
- return {plan:{...o,start,goal:o.dist+'K under '+o.target},ses,old:[]};
+ const reached=Math.max(...ses.filter(s=>s.type=='long').map(s=>s.parts[0].g[0][1]));
+ const goal=o.aim=='finish'?'Finish '+o.dist+'K comfortably':o.dist+'K in '+o.target;
+ return {v:2,plan:{...o,start,goal,peak:reached},ses,old:[]};
 }
-function clean(d){const lift=d.ses.filter(s=>s.type=='lift'&&s.done);if(lift.length)d.old.push({ses:lift});d.ses=d.ses.filter(s=>s.type!='lift');return d}
-S=S&&S.ses?clean(S):build({...DEF,start:today()});
+function clean(d){
+ if(d.v==2)return d;
+ const n=rebuild(RSTART),done=d.ses.filter(s=>s.done);
+ n.ses.forEach(s=>{const p=done.find(x=>x.date==s.date&&x.type!='lift');if(p){s.done=true;s.log=p.log}});
+ n.old=[...d.old,{ses:done}];return n;
+}
+S=S&&S.ses?clean(S):rebuild(RSTART);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Save failed. Export a backup now.')}}
 const find=id=>S.ses.find(s=>s.id==id),isRun=s=>s.type!='lift';
 const logs=()=>[...S.old.flatMap(b=>b.ses),...S.ses].filter(s=>s.done).sort((a,b)=>a.date.localeCompare(b.date));
 function card(s){
- const l=s.log||{},f=FUEL[s.type];
- let body='<p>'+esc(s.plan)+'</p><p class="tip">Before: '+f[0]+'<br>After: '+f[1]+'</p>';
+ const l=s.log||{},f=FUEL[s.type],c=R.calc(s.parts);
+ const work=s.parts.filter((p,i)=>!(i==0&&s.parts.length>1&&p.l=='Zone 2'&&p.g[0][1]<=10));
+ let body=[R.WU,...s.parts,R.CD].map(p=>'<div class="row"><b>'+p.l+'</b>: '+esc(p.x)+'</div>').join('')+'<p>'+R.fm(c.m)+' total, '+c.d.toFixed(1)+' km</p>'+(s.note?'<p>'+esc(s.note)+'</p>':'')+'<p class="tip">Before: '+f[0]+'<br>After: '+f[1]+'</p>';
  body+=['min Minutes','km Km','speed km/h','rpe Effort/10'].map(x=>{const[k,n]=x.split(' ');return '<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(l[k])+'"></label> '}).join('')+'<br><label><input type="checkbox" data-k="sore" '+(l.sore?'checked':'')+'> Knee warmth or ankle pain</label>';
  const state=s.done?'Done':s.skip?'Skipped':s.date<today()?'Overdue':'';
- return '<details class="run'+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'</summary>'+body+
+ return '<details class="run'+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'<span class="main">'+work.map(p=>esc(p.x)).join('<br>')+'</span></summary>'+body+
  '<div><button onclick="finish(\''+s.id+'\')">Save as done</button> <label>Move to <input type="date" value="'+s.date+'" onchange="move(\''+s.id+'\',this.value)"></label><br><select onchange="missed(\''+s.id+'\',this.value)"><option value="">Missed it?</option><option value="busy">Busy</option><option value="sick">Sick</option><option value="hurt">Injured</option></select></div></details>';
 }
 document.addEventListener('input',e=>{
@@ -91,7 +172,7 @@ function week(){
  const now=monday(today());
  if(!ws.includes(sel))sel=ws.includes(now)?now:now<first?first:ws.at(-1);
  const list=S.ses.filter(s=>s.date>=sel&&s.date<add(sel,7)).sort((a,b)=>a.date.localeCompare(b.date)),n=list.filter(s=>s.done).length;
- return '<div id="tabs">'+ws.map((m,i)=>'<button class="'+(m==sel?'on':m==now?'now':'')+'" onclick="sel=\''+m+'\';render()">Week '+(i+1)+'</button>').join('')+'</div><h1>Week of '+nice(sel)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done.</p><progress value="'+n+'" max="'+(list.length||1)+'"></progress>'+(list.map(card).join('')||'<p>Nothing scheduled this week.</p>');
+ return '<div id="tabs">'+ws.map((m,i)=>'<button class="'+(m==sel?'on':m==now?'now':'')+'" onclick="sel=\''+m+'\';render()">Week '+(i+1)+'</button>').join('')+'</div><h1>Week of '+nice(sel)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done. '+list.reduce((a,s)=>a+R.calc(s.parts).d,0).toFixed(1)+' km planned.</p>'+(list[0]?'<p class="tip"><b>'+list[0].wt+'.</b> '+list[0].wn+'</p>':'')+'<progress value="'+n+'" max="'+(list.length||1)+'"></progress>'+(list.map(card).join('')||'<p>Nothing scheduled this week.</p>')+'<p class="tip">Warm-up and cool-down: 5 min each at 4.5 km/h. Too fast on the day? Drop 0.3 to 0.5 km/h and finish. Stop at 2/10 pain in knee, ankles or abdomen.'+(S.plan.rebuild?' Keep heavy leg work off Tuesday. Drop Thursday if knee or ankles object.':'')+'</p>';
 }
 function progress(){
  const t=today(),due=S.ses.filter(s=>s.date>=add(t,-14)&&s.date<t),did=due.filter(s=>s.done).length;
@@ -106,19 +187,17 @@ function progress(){
  const wk={};runs.forEach(s=>{const k=monday(s.date);wk[k]=(wk[k]||0)+(+s.log?.km||0)});
  return '<h1>Progress</h1>'+out.map(x=>'<div class="box">'+x+'</div>').join('')+act+'<h2>Weekly km</h2>'+(Object.entries(wk).slice(-8).map(([k,v])=>'<div>'+nice(k)+': '+v.toFixed(1)+' km<progress value="'+v+'" max="'+Math.max(...Object.values(wk),1)+'"></progress></div>').join('')||'<p>No runs logged.</p>');
 }
-function retune(v){S.ses.forEach(s=>{if(!s.done&&['z2','long'].includes(s.type))s.plan=s.plan.replace(/at [\d.]+ km\/h \([^)]*\)/,'at '+v+' km/h ('+pace(v)+')')});S.plan.z2=v;save();render()}
+function retune(v){const a=+S.plan.z2;S.ses.forEach(s=>{if(!s.done)s.parts.forEach(p=>{p.x=p.x.split(R.P(a)).join(R.P(v));p.g.forEach(g=>{if(g[0]==a)g[0]=v})})});S.plan.z2=v;save();render()}
 function planView(){
- const p={...DEF,...S.plan},f=(id,l,v,t)=>'<p><label>'+l+'<br><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'" style="width:11em"></label></p>';
+ const p={...DEF,...(S.plan.rebuild?{}:S.plan)},f=(id,l,v,t)=>'<p><label>'+l+'<br><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'" style="width:11em"></label></p>';
  const pick=(id,l,opts,v)=>'<p><label>'+l+'<br><select id="'+id+'">'+opts.map(([k,n])=>'<option value="'+k+'"'+(k==v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></p>';
- const D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
- return '<h1>Current block</h1>'+f('shift','Start date',p.start,'date')+'<label><input type="checkbox" id="past1"> Mark earlier sessions as done</label><br><button onclick="shift()">Change start date</button><h1>New block</h1>'+
- f('start','Start date (can be in the past)',today(),'date')+'<label><input type="checkbox" id="past2"> Mark earlier sessions as done</label>'+f('weeks','Length in weeks',p.weeks)+
- '<p>Run days (2 to 5)<br>'+D.map((d,i)=>'<label><input type="checkbox" class="day" value="'+i+'"'+(p.days.includes(i)?' checked':'')+'>'+d+'</label> ').join('')+'</p>'+
- pick('long','Long run day',D.map((d,i)=>[i,d]),p.long)+pick('dist','Goal distance',[[3,'3K'],[5,'5K'],[10,'10K']],p.dist)+
- f('now','Current time for that distance (mm:ss)',p.now)+f('target','Target time (mm:ss)',p.target)+f('longest','Longest recent run without stopping (min)',p.longest)+
- f('z2','Comfortable easy speed (km/h)',p.z2)+f('tempo','Tempo speed (km/h, blank to estimate)',p.tempo)+
- pick('surface','Where you run',[['Treadmill','Treadmill'],['Outdoor','Outdoor']],p.surface)+pick('careful','Recent injury, niggles or time off?',[[1,'Yes, build gently'],[0,'No, build normally']],p.careful?1:0)+
- '<button onclick="fresh()">Start new block</button><h2>Backup</h2><button onclick="backup()">Download backup</button> <label>Restore <input type="file" accept=".json" onchange="restore(this.files[0])" style="width:100%"></label>';
+ return '<h1>Current block</h1>'+f('shift','Start date',S.plan.start,'date')+'<label><input type="checkbox" id="past1"> Mark earlier sessions as done</label><br><button onclick="shift()">Change start date</button><h1>New block</h1><h2>Your goal</h2>'+
+ pick('dist','Distance',[[5,'5K'],[10,'10K'],[21.1,'Half marathon']],p.dist)+pick('aim','Aim',[['pb','Set a PB'],['finish','Finish comfortably']],p.aim)+
+ f('now','Current time for that distance (mm:ss or h:mm:ss, honest estimate)',p.now)+f('target','Target time (PB aim only)',p.target)+
+ '<h2>Where you are</h2>'+f('longest','Longest recent continuous run (min)',p.longest)+f('z2','Easy speed (km/h)',p.z2)+pick('careful','Injury, niggles or time off lately?',[[1,'Yes, build gently'],[0,'No']],p.careful?1:0)+
+ '<h2>Your week</h2><p>Run days (2 to 5)<br>'+DAYS.map((d,i)=>'<label><input type="checkbox" class="day" value="'+i+'"'+(p.days.includes(i)?' checked':'')+'>'+d+'</label> ').join('')+'</p>'+
+ pick('long','Long run day',DAYS.map((d,i)=>[i,d]),p.long)+f('maxrun','Most time for a midweek easy run (min)',p.maxrun)+f('maxlong','Most time for a long run (min)',p.maxlong)+pick('surface','Where you run',[['Treadmill','Treadmill'],['Outdoor','Outdoor']],p.surface)+
+ '<h2>Timing</h2>'+f('start','Start date',today(),'date')+f('weeks','Weeks until the goal run',p.weeks)+'<label><input type="checkbox" id="past2"> Mark earlier sessions as done</label><br><button onclick="fresh()">Preview and start</button><h2>Backup</h2><button onclick="backup()">Download backup</button> <label>Restore <input type="file" accept=".json" onchange="restore(this.files[0])" style="width:100%"></label>';
 }
 const markPast=()=>S.ses.forEach(s=>{if(s.date<today()&&!s.skip)s.done=true});
 function shift(){
@@ -129,12 +208,15 @@ function shift(){
  sel=null;save();go('week');
 }
 function fresh(){
- const v=id=>$('#'+id).value,o={start:v('start'),weeks:+v('weeks'),days:[...document.querySelectorAll('.day:checked')].map(x=>+x.value),long:+v('long'),dist:+v('dist'),now:v('now'),target:v('target'),longest:+v('longest'),z2:+v('z2'),tempo:+v('tempo'),surface:v('surface'),careful:v('careful')=='1'};
- if(!o.tempo)o.tempo=+(o.dist/mins(o.now)*60*1.05).toFixed(1);
- if(!o.start||!(o.weeks>0&&o.weeks<=24&&o.z2>0&&o.tempo>0&&o.longest>0&&mins(o.target)>0))return alert('Check the dates, times and numbers.');
+ const v=id=>$('#'+id).value,n=id=>+v(id),o={start:v('start'),weeks:n('weeks'),days:[...document.querySelectorAll('.day:checked')].map(x=>+x.value),long:n('long'),dist:n('dist'),aim:v('aim'),now:v('now'),target:v('target'),longest:n('longest'),maxlong:n('maxlong'),maxrun:n('maxrun'),z2:n('z2'),surface:v('surface'),careful:v('careful')=='1'};
+ if(!o.start||!(o.weeks>=4&&o.weeks<=24&&o.z2>0&&o.longest>0&&o.maxrun>=20&&o.maxlong>=20&&mins(o.now)>0&&(o.aim=='finish'||mins(o.target)>0)))return alert('Fill in every time and number. Blocks run 4 to 24 weeks.');
  if(o.days.length<2||o.days.length>5||!o.days.includes(o.long))return alert('Pick 2 to 5 run days, including your long run day.');
- if(!confirm('Archive this block and start a new one?'))return;
- const old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done)}],past=$('#past2').checked;S=build(o);S.old=old;if(past)markPast();sel=null;save();go('week');
+ const next=build(o),warn=[];
+ if(o.aim=='pb'&&mins(o.target)<mins(o.now)*.9)warn.push('That target is over 10% faster than now. Ambitious to the point of fiction.');
+ if(o.dist==10&&o.weeks<8||o.dist==21.1&&o.weeks<12)warn.push('That is a short runway for this distance.');
+ if(o.dist==21.1&&next.plan.peak<90)warn.push('The long run does not get far enough for a half. Allow more weeks or a longer cap.');
+ if(!confirm(next.plan.goal+'. '+o.weeks+' weeks, '+o.days.length+' runs a week, long run up to '+next.plan.peak+' min. '+warn.join(' ')+' Archive the current block and start?'))return;
+ next.old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done)}];const past=$('#past2').checked;S=next;if(past)markPast();sel=null;save();go('week');
 }
 function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='training-'+today()+'.json';a.click()}
 async function restore(file){try{const d=JSON.parse(await file.text());if(!d.plan||!Array.isArray(d.ses)||!Array.isArray(d.old))throw 0;S=clean(d);sel=null;save();go('week')}catch(e){alert('That is not a backup from this app.')}}
