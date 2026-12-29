@@ -8,6 +8,7 @@ main{max-width:560px;margin:auto}h1,h2{font-family:"Avenir Next Condensed","Robo
 details,.box{background:#1d2d50;border-radius:10px;padding:12px;margin:10px 0;border-left:5px solid #5ad1c8}
 #tabs{position:sticky;top:env(safe-area-inset-top,0px);background:#14213d;display:flex;gap:6px;overflow-x:auto;padding:8px 0}#tabs button{flex:none}#tabs .on{background:#ffb000;color:#14213d;font-weight:700}#tabs .now{border-color:#ffb000}
 summary .main{display:block;margin-top:4px;font-size:15px}.row{border-top:1px solid #34467a;padding:5px 0;font-size:14px}
+.custom:not(:checked)~.ov{display:none}
 details.run{border-color:#ffb000}summary{cursor:pointer}.done summary{opacity:.55}
 input,select,textarea,button{font:inherit;color:inherit;background:#0f1a33;border:1px solid #46598a;border-radius:8px;padding:8px;margin:3px 0}
 input{width:5.5em}input[type=date]{width:auto}input[type=checkbox]{width:auto}textarea{width:100%;height:220px;font-size:13px}
@@ -133,11 +134,14 @@ S=S&&S.ses?clean(S):rebuild(RSTART);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Save failed. Export a backup now.')}}
 const find=id=>S.ses.find(s=>s.id==id),isRun=s=>s.type!='lift';
 const logs=()=>[...S.old.flatMap(b=>b.ses),...S.ses].filter(s=>s.done).sort((a,b)=>a.date.localeCompare(b.date));
+const custom=l=>l&&(l.custom??!!(l.min||l.km));
+const actual=(s,k)=>custom(s.log)&&String(s.log[k]??'').trim()!==''?+s.log[k]||0:k=='km'?R.calc(s.parts).d:R.calc(s.parts).m;
 function card(s){
  const l=s.log||{},f=FUEL[s.type],c=R.calc(s.parts);
  const work=s.parts.filter((p,i)=>!(i==0&&s.parts.length>1&&p.l=='Zone 2'&&p.g[0][1]<=10));
  let body=[R.WU,...s.parts,R.CD].map(p=>'<div class="row"><b>'+p.l+'</b>: '+esc(p.x)+'</div>').join('')+'<p>'+R.fm(c.m)+' total, '+c.d.toFixed(1)+' km</p>'+(s.note?'<p>'+esc(s.note)+'</p>':'')+'<p class="tip">Before: '+f[0]+'<br>After: '+f[1]+'</p>';
- body+=['min Minutes','km Km','speed km/h','rpe Effort/10'].map(x=>{const[k,n]=x.split(' ');return '<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(l[k])+'"></label> '}).join('')+'<br><label><input type="checkbox" data-k="sore" '+(l.sore?'checked':'')+'> Knee warmth or ankle pain</label>';
+ const num=(k,n,v)=>'<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(v)+'"></label> ';
+ body+='<input type="checkbox" class="custom" id="c'+s.id+'" data-k="custom"'+(custom(l)?' checked':'')+'><label for="c'+s.id+'"> Change time or distance</label><div class="ov">'+num('min','Minutes',l.min||Math.round(c.m))+num('km','Km',l.km||c.d.toFixed(1))+'</div><div>'+num('speed','km/h',l.speed)+num('rpe','Effort/10',l.rpe)+'</div><label><input type="checkbox" data-k="sore" '+(l.sore?'checked':'')+'> Knee warmth or ankle pain</label>'+(s.done?'<p>Counted: '+Math.round(actual(s,'min'))+' min, '+actual(s,'km').toFixed(1)+' km</p>':'');
  const state=s.done?'Done':s.skip?'Skipped':s.date<today()?'Overdue':'';
  return '<details class="run'+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'<span class="main">'+work.map(p=>esc(p.x)).join('<br>')+'</span></summary>'+body+
  '<div><button onclick="finish(\''+s.id+'\')">Save as done</button> <label>Move to <input type="date" value="'+s.date+'" onchange="move(\''+s.id+'\',this.value)"></label><br><select onchange="missed(\''+s.id+'\',this.value)"><option value="">Missed it?</option><option value="busy">Busy</option><option value="sick">Sick</option><option value="hurt">Injured</option></select></div></details>';
@@ -147,7 +151,7 @@ document.addEventListener('input',e=>{
  if(!d.k)return;(s.log??={})[d.k]=e.target.type=='checkbox'?e.target.checked:e.target.value;
  save();
 });
-function finish(id){const s=find(id);if(!s.log)return alert('Log something first. "Trust me" is not data.');s.done=true;s.skip=false;save();render()}
+function finish(id){const s=find(id);s.done=true;s.skip=false;save();render()}
 function move(id,d){if(!d)return;find(id).date=d;find(id).skip=false;save();render()}
 function missed(id,why){
  const s=find(id);
@@ -172,7 +176,7 @@ function week(){
  const now=monday(today());
  if(!ws.includes(sel))sel=ws.includes(now)?now:now<first?first:ws.at(-1);
  const list=S.ses.filter(s=>s.date>=sel&&s.date<add(sel,7)).sort((a,b)=>a.date.localeCompare(b.date)),n=list.filter(s=>s.done).length;
- return '<div id="tabs">'+ws.map((m,i)=>'<button class="'+(m==sel?'on':m==now?'now':'')+'" onclick="sel=\''+m+'\';render()">Week '+(i+1)+'</button>').join('')+'</div><h1>Week of '+nice(sel)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done. '+list.reduce((a,s)=>a+R.calc(s.parts).d,0).toFixed(1)+' km planned.</p>'+(list[0]?'<p class="tip"><b>'+list[0].wt+'.</b> '+list[0].wn+'</p>':'')+'<progress value="'+n+'" max="'+(list.length||1)+'"></progress>'+(list.map(card).join('')||'<p>Nothing scheduled this week.</p>')+'<p class="tip">Warm-up and cool-down: 5 min each at 4.5 km/h. Too fast on the day? Drop 0.3 to 0.5 km/h and finish. Stop at 2/10 pain in knee, ankles or abdomen.'+(S.plan.rebuild?' Keep heavy leg work off Tuesday. Drop Thursday if knee or ankles object.':'')+'</p>';
+ return '<div id="tabs">'+ws.map((m,i)=>'<button class="'+(m==sel?'on':m==now?'now':'')+'" onclick="sel=\''+m+'\';render()">Week '+(i+1)+'</button>').join('')+'</div><h1>Week of '+nice(sel)+'</h1><p>'+esc(S.plan.goal)+'. '+n+' of '+list.length+' done. '+list.filter(s=>s.done).reduce((a,s)=>a+actual(s,'km'),0).toFixed(1)+' km and '+Math.round(list.filter(s=>s.done).reduce((a,s)=>a+actual(s,'min'),0))+' min run. '+list.reduce((a,s)=>a+R.calc(s.parts).d,0).toFixed(1)+' km planned.</p>'+(list[0]?'<p class="tip"><b>'+list[0].wt+'.</b> '+list[0].wn+'</p>':'')+'<progress value="'+n+'" max="'+(list.length||1)+'"></progress>'+(list.map(card).join('')||'<p>Nothing scheduled this week.</p>')+'<p class="tip">Warm-up and cool-down: 5 min each at 4.5 km/h. Too fast on the day? Drop 0.3 to 0.5 km/h and finish. Stop at 2/10 pain in knee, ankles or abdomen.'+(S.plan.rebuild?' Keep heavy leg work off Tuesday. Drop Thursday if knee or ankles object.':'')+'</p>';
 }
 function progress(){
  const t=today(),due=S.ses.filter(s=>s.date>=add(t,-14)&&s.date<t),did=due.filter(s=>s.done).length;
@@ -184,7 +188,7 @@ function progress(){
   if(step){const v=(+S.plan.z2+step).toFixed(1);out.push('Easy runs average '+avg.toFixed(1)+'/10 effort, so Zone 2 should be '+v+' km/h.');act='<button onclick="retune('+v+')">Apply to remaining runs</button>'}
   else out.push('Easy effort is where it belongs. Leave the speed alone.')}
  else out.push('Log effort on three easy runs before I pretend to know anything about your pace.');
- const wk={};runs.forEach(s=>{const k=monday(s.date);wk[k]=(wk[k]||0)+(+s.log?.km||0)});
+ const wk={};runs.forEach(s=>{const k=monday(s.date);wk[k]=(wk[k]||0)+actual(s,'km')});
  return '<h1>Progress</h1>'+out.map(x=>'<div class="box">'+x+'</div>').join('')+act+'<h2>Weekly km</h2>'+(Object.entries(wk).slice(-8).map(([k,v])=>'<div>'+nice(k)+': '+v.toFixed(1)+' km<progress value="'+v+'" max="'+Math.max(...Object.values(wk),1)+'"></progress></div>').join('')||'<p>No runs logged.</p>');
 }
 function retune(v){const a=+S.plan.z2;S.ses.forEach(s=>{if(!s.done)s.parts.forEach(p=>{p.x=p.x.split(R.P(a)).join(R.P(v));p.g.forEach(g=>{if(g[0]==a)g[0]=v})})});S.plan.z2=v;save();render()}
