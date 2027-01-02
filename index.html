@@ -141,7 +141,7 @@ function card(s){
  const work=s.parts.filter((p,i)=>!(i==0&&s.parts.length>1&&p.l=='Zone 2'&&p.g[0][1]<=10));
  let body=[R.WU,...s.parts,R.CD].map(p=>'<div class="row"><b>'+p.l+'</b>: '+esc(p.x)+'</div>').join('')+'<p>'+R.fm(c.m)+' total, '+c.d.toFixed(1)+' km</p>'+(s.note?'<p>'+esc(s.note)+'</p>':'')+'<p class="tip">Before: '+f[0]+'<br>After: '+f[1]+'</p>';
  const num=(k,n,v)=>'<label>'+n+' <input inputmode="decimal" data-k="'+k+'" value="'+esc(v)+'"></label> ';
- body+='<input type="checkbox" class="custom" id="c'+s.id+'" data-k="custom"'+(custom(l)?' checked':'')+'><label for="c'+s.id+'"> Change time or distance</label><div class="ov">'+num('min','Minutes',l.min||Math.round(c.m))+num('km','Km',l.km||c.d.toFixed(1))+'</div><div>'+num('speed','km/h',l.speed)+num('rpe','Effort/10',l.rpe)+'</div><div>Pain, 0 to 10: '+num('knee','Knee',l.knee)+num('ankle','Ankle',l.ankle)+num('abs','Abdomen',l.abs)+'</div><label><input type="checkbox" data-k="hot" '+(l.hot||l.sore?'checked':'')+'> Right knee running warm</label>'+(s.done?'<p>Counted: '+Math.round(actual(s,'min'))+' min, '+actual(s,'km').toFixed(1)+' km</p>':'');
+ body+='<input type="checkbox" class="custom" id="c'+s.id+'" data-k="custom"'+(custom(l)?' checked':'')+'><label for="c'+s.id+'"> Change time or distance</label><div class="ov">'+num('min','Minutes',l.min||Math.round(c.m))+num('km','Km',l.km||c.d.toFixed(1))+'</div><div>'+num('speed','km/h',l.speed)+num('rpe','Effort/10',l.rpe)+'</div><div>Pain, 0 to 10: '+num('knee','Knee',l.knee)+num('ankle','Ankle',l.ankle)+num('abs','Abdomen',l.abs)+'</div><label><input type="checkbox" data-k="hot" '+(l.hot||l.sore?'checked':'')+'> Right knee running warm</label><label style="display:block">How it felt<textarea data-k="note" style="height:90px">'+esc(l.note)+'</textarea></label>'+(s.done?'<p>Counted: '+Math.round(actual(s,'min'))+' min, '+actual(s,'km').toFixed(1)+' km</p>':'');
  const state=s.done?'Done':s.skip?'Skipped':s.date<today()?'Overdue':'';
  return '<details class="run'+(s.done||s.skip?' done':'')+'" data-id="'+s.id+'"><summary><b>'+esc(s.name)+'</b>, '+nice(s.date)+' '+state+'<span class="main">'+work.map(p=>esc(p.x)).join('<br>')+'</span></summary>'+body+
  '<div><button onclick="finish(\''+s.id+'\')">Save as done</button> <label>Move to <input type="date" value="'+s.date+'" onchange="move(\''+s.id+'\',this.value)"></label><br><select onchange="missed(\''+s.id+'\',this.value)"><option value="">Missed it?</option><option value="busy">Busy</option><option value="sick">Sick</option><option value="hurt">Injured</option><option value="slack">Couldn’t be arsed</option></select></div></details>';
@@ -195,10 +195,47 @@ function restart(n){
  const mon=monday(today())==today()?today():add(monday(today()),7),from=add(monday(S.plan.start),n*7);
  const shift=Math.round((Date.parse(mon)-Date.parse(from))/864e5);
  S.lost=(S.lost||0)+unmet().length;
- S.old.push({plan:{...S.plan},ses:S.ses.filter(x=>x.done)});
+ S.old.push({plan:{...S.plan},ses:S.ses.filter(x=>x.done||x.log?.note)});
  S.ses=S.ses.filter(x=>wkOf(x)>=n).map(x=>{const{done,skip,log,...y}=x;return{...y,date:add(x.date,shift)}});
  S.plan={...S.plan,start:mon,offset:(S.plan.offset||0)+n};S.back=today();sel=null;save();go('week');
 }
+const WDAYS=[0,2,4,6];
+function weights(){
+ const wk={};Object.entries(S.weight||{}).forEach(([d,v])=>{(wk[monday(d)]??=[]).push(v)});
+ const rows=Object.keys(wk).sort().map(k=>({k,n:wk[k].length,a:wk[k].reduce((a,b)=>a+b,0)/wk[k].length}));
+ return rows.map((x,i)=>{const p=rows[i-1],c=p?x.a-p.a:null;return '<div class="row">Week of '+nice(x.k)+': <b>'+x.a.toFixed(1)+' kg</b> from '+x.n+' weigh-in'+(x.n>1?'s':'')+(p?', '+(c>0?'+':'')+c.toFixed(1)+' kg on '+nice(p.k):'')+'</div>'}).slice(-8).reverse().join('')||'<p>No weigh-ins yet.</p>';
+}
+function weigh(d,v){
+ S.weight??={};const n=+String(v).replace(',','.');
+ if(!String(v).trim())delete S.weight[d];else if(n>30&&n<250)S.weight[d]=n;else return alert('Enter your weight in kg.');
+ save();$('#wlist').innerHTML=weights();
+}
+function weightBox(){
+ const now=monday(today()),set=m=>WDAYS.map(i=>add(m,i)).filter(d=>d<=today()).map(d=>'<label style="display:block">'+nice(d)+' <input inputmode="decimal" value="'+(S.weight?.[d]??'')+'" onchange="weigh(\''+d+'\',this.value)"> kg</label>').join('');
+ return '<h2>Weight</h2><div class="box">Weigh in Monday, Wednesday, Friday and Sunday, first thing, after the loo and before food.'+set(now)+'<details><summary>Last week</summary>'+set(add(now,-7))+'</details></div><div id="wlist">'+weights()+'</div>';
+}
+const notes=()=>[...S.old.flatMap(b=>b.ses),...S.ses].filter(x=>x.log?.note).sort((a,b)=>b.date.localeCompare(a.date));
+function brief(){
+ const runs=logs().filter(isRun).slice(-12).map(x=>x.date+' '+x.name+', '+actual(x,'min').toFixed(0)+' min, '+actual(x,'km').toFixed(1)+' km, effort '+(x.log?.rpe||'?')+(bad(x)?', pain or knee flag':''));
+ const t=['Write me a new running plan.','Goals: '+(S.brief||'(none written)'),'Current goal: '+S.plan.goal+', Zone 2 at '+S.plan.z2+' km/h','Recent runs:',...runs,'How workouts felt:',...notes().slice(0,12).map(x=>x.date+' '+x.name+': '+x.log.note),'Weight by week:',...Object.entries(S.weight||{}).sort().slice(-16).map(([d,v])=>d+' '+v+' kg'),
+ 'Reply with JSON only, in this shape, one inner array per week, segments as [km/h, minutes]:','{"goal":"","start":"YYYY-MM-DD","z2":8.3,"weeks":[[{"day":"Mon","name":"Zone 2 steady","note":"","parts":[{"label":"Zone 2","text":"30 min at 8.3 km/h","segments":[[8.3,30]]}]}]]}'].join('\n');
+ const b=$('#out');b.hidden=false;b.value=t;b.select();navigator.clipboard?.writeText(t).catch(()=>{});
+}
+function loadPlan(){
+ let next;
+ try{
+  const p=JSON.parse($('#in').value.replace(/```(json)?/g,'')),start=monday(p.start),ses=[];
+  if(!(p.z2>0)||!p.weeks.length)throw 0;
+  p.weeks.forEach((w,i)=>w.forEach(x=>{const d=DAYS.indexOf(x.day);if(d<0||!x.parts.length)throw 0;
+   const parts=x.parts.map(q=>{if(!q.segments.length||!q.segments.every(g=>g[0]>0&&g[1]>0))throw 0;return{l:esc(q.label),x:String(q.text),g:q.segments.map(g=>[+g[0],+g[1]])}});
+   ses.push({id:'c'+Date.now()+'-'+i+'-'+d,date:add(start,i*7+d),type:kind(String(x.name)),name:String(x.name),note:x.note,parts,wt:'Week '+(i+1),wn:''})}));
+  if(!ses.length)throw 0;
+  next={...S,plan:{start,weeks:p.weeks.length,z2:+p.z2,goal:String(p.goal)},ses,back:start,old:[...S.old,{plan:S.plan,ses:S.ses.filter(x=>x.done||x.log?.note)}],lost:(S.lost||0)+unmet().length};
+ }catch(e){return alert('That plan did not load. Paste the whole JSON reply.')}
+ if(!confirm('Replace the current plan with this one? Your logs are kept.'))return;
+ S=next;sel=null;save();go('week');
+}
+const planner=()=>'<h1>Plan with your own goals</h1><textarea placeholder="Goals, race dates, days you can run, what to avoid" oninput="S.brief=this.value;save()" style="height:110px">'+esc(S.brief)+'</textarea><button onclick="brief()">Copy brief for Claude</button><textarea id="out" hidden></textarea><p>Paste the plan Claude sends back:</p><textarea id="in" style="height:110px"></textarea><button onclick="loadPlan()">Load this plan</button>';
 function week(){
  const first=monday(S.plan.start),end=S.ses.reduce((a,s)=>s.date>a?s.date:a,first),ws=[];
  for(let m=first;m<=end;m=add(m,7))ws.push(m);
@@ -218,13 +255,13 @@ function progress(){
   else out.push('Easy effort is where it belongs. Leave the speed alone.')}
  else out.push('Log effort on three easy runs before I pretend to know anything about your pace.');
  const wk={};runs.forEach(s=>{const k=monday(s.date);wk[k]=(wk[k]||0)+actual(s,'km')});
- return '<h1>Progress</h1>'+comeback()+score()+out.map(x=>'<div class="box">'+x+'</div>').join('')+act+'<h2>Weekly km</h2>'+(Object.entries(wk).slice(-8).map(([k,v])=>'<div>'+nice(k)+': '+v.toFixed(1)+' km<progress value="'+v+'" max="'+Math.max(...Object.values(wk),1)+'"></progress></div>').join('')||'<p>No runs logged.</p>');
+ return '<h1>Progress</h1>'+comeback()+score()+weightBox()+out.map(x=>'<div class="box">'+x+'</div>').join('')+act+'<h2>Weekly km</h2>'+(Object.entries(wk).slice(-8).map(([k,v])=>'<div>'+nice(k)+': '+v.toFixed(1)+' km<progress value="'+v+'" max="'+Math.max(...Object.values(wk),1)+'"></progress></div>').join('')||'<p>No runs logged.</p>')+'<h2>How it felt</h2>'+(notes().slice(0,10).map(x=>'<div class="row"><b>'+nice(x.date)+', '+esc(x.name)+'</b><br>'+esc(x.log.note)+'</div>').join('')||'<p>No notes yet.</p>');
 }
 function retune(v){const a=+S.plan.z2;S.ses.forEach(s=>{if(!s.done)s.parts.forEach(p=>{p.x=p.x.split(R.P(a)).join(R.P(v));p.g.forEach(g=>{if(g[0]==a)g[0]=v})})});S.plan.z2=v;save();render()}
 function planView(){
  const p={...DEF,...(S.plan.rebuild?{}:S.plan)},f=(id,l,v,t)=>'<p><label>'+l+'<br><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v)+'" style="width:11em"></label></p>';
  const pick=(id,l,opts,v)=>'<p><label>'+l+'<br><select id="'+id+'">'+opts.map(([k,n])=>'<option value="'+k+'"'+(k==v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></p>';
- return '<h1>Current block</h1>'+f('shift','Start date',S.plan.start,'date')+'<label><input type="checkbox" id="past1"> Mark earlier sessions as done</label><br><button onclick="shift()">Change start date</button><h1>New block</h1><h2>Your goal</h2>'+
+ return planner()+'<h1>Current block</h1>'+f('shift','Start date',S.plan.start,'date')+'<label><input type="checkbox" id="past1"> Mark earlier sessions as done</label><br><button onclick="shift()">Change start date</button><h1>New block</h1><h2>Your goal</h2>'+
  pick('dist','Distance',[[5,'5K'],[10,'10K'],[21.1,'Half marathon']],p.dist)+pick('aim','Aim',[['pb','Set a PB'],['finish','Finish comfortably']],p.aim)+
  f('now','Current time for that distance (mm:ss or h:mm:ss, honest estimate)',p.now)+f('target','Target time (PB aim only)',p.target)+
  '<h2>Where you are</h2>'+f('longest','Longest recent continuous run (min)',p.longest)+f('z2','Easy speed (km/h)',p.z2)+pick('careful','Injury, niggles or time off lately?',[[1,'Yes, build gently'],[0,'No']],p.careful?1:0)+
@@ -249,7 +286,7 @@ function fresh(){
  if(o.dist==10&&o.weeks<8||o.dist==21.1&&o.weeks<12)warn.push('That is a short runway for this distance.');
  if(o.dist==21.1&&next.plan.peak<90)warn.push('The long run does not get far enough for a half. Allow more weeks or a longer cap.');
  if(!confirm(next.plan.goal+'. '+o.weeks+' weeks, '+o.days.length+' runs a week, long run up to '+next.plan.peak+' min. '+warn.join(' ')+' Archive the current block and start?'))return;
- next.miss=S.miss;next.lost=(S.lost||0)+unmet().length;next.old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done)}];const past=$('#past2').checked;S=next;if(past)markPast();sel=null;save();go('week');
+ next.weight=S.weight;next.brief=S.brief;next.miss=S.miss;next.lost=(S.lost||0)+unmet().length;next.old=[...S.old,{plan:S.plan,ses:S.ses.filter(s=>s.done||s.log?.note)}];const past=$('#past2').checked;S=next;if(past)markPast();sel=null;save();go('week');
 }
 function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='training-'+today()+'.json';a.click()}
 async function restore(file){try{const d=JSON.parse(await file.text());if(!d.plan||!Array.isArray(d.ses)||!Array.isArray(d.old))throw 0;S=clean(d);sel=null;save();go('week')}catch(e){alert('That is not a backup from this app.')}}
